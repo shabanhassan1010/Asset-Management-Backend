@@ -30,6 +30,15 @@ namespace Asset.Application.Features.Assets.Commands.CommandValidators
                 .WithMessage(x => localizer["Serial number '{0}' is already in use.", x.SerialNumber])
                 .When(x => !string.IsNullOrWhiteSpace(x.SerialNumber));
 
+            // Same limits as Update and as the columns: a longer value would fail in SQL and come back as a 500.
+            RuleFor(x => x.Description).MaximumLength(1000);
+            RuleFor(x => x.Manufacturer).MaximumLength(100);
+            RuleFor(x => x.Model).MaximumLength(100);
+
+            RuleFor(x => x.PurchaseCost)
+                .GreaterThanOrEqualTo(0).WithMessage(_ => localizer["Purchase cost cannot be negative."])
+                .When(x => x.PurchaseCost.HasValue);
+
             RuleFor(x => x.CategoryId).GreaterThan(0).WithMessage(_ => localizer["Category is required."]);
             RuleFor(x => x.AssetTypeId).GreaterThan(0).WithMessage(_ => localizer["Type is required."]);
 

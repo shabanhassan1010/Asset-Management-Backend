@@ -108,6 +108,20 @@ namespace Asset.XUnitTest.ApplicationTests.Assets
             Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        [Fact]
+        public async Task Create_Should_Apply_The_Same_Assignment_Rules_As_Update()
+        {
+            // Create used to skip these checks: an "Available" asset with an employee was saved as-is.
+            NoDuplicates();
+            Employees.Setup(e => e.GetByIdAsync(15, It.IsAny<CancellationToken>())).ReturnsAsync(new Employee { Id = 15, DepartmentId = 2, IsActive = true });
+            var request = new CreateAssetCommandModel { AssetCode = "LT-003", Status = (int)AssetStatus.Available, AssignedEmployeeId = 15 };
+
+            var act = () => _handler.Handle(request, CancellationToken.None);
+
+            await act.Should().ThrowAsync<BusinessException>();
+            Uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         // ---- Update ----
         [Fact]
         public async Task Update_Should_Save_When_The_RowVersion_Matches()

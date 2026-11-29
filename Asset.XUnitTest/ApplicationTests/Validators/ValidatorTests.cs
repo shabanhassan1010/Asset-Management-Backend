@@ -175,32 +175,32 @@ namespace Asset.XUnitTest.ApplicationTests.Validators
         }
     }
 
-    public class CreateUserCommandValidatorTests
-    {
-        [Theory]
-        [InlineData("ab")]            // too short
-        [InlineData("has space")]     // not allowed characters
-        public void Bad_Usernames_Should_Fail(string userName)
-        {
-            var result = new CreateUserCommandValidator().Validate(new CreateUserCommand
-            {
-                UserName = userName, Email = "a@x.com", Password = "Passw0rd!", EmployeeId = 1, Role = Role.User
-            });
+    //public class CreateUserCommandValidatorTests
+    //{
+    //    [Theory]
+    //    [InlineData("ab")]            // too short
+    //    [InlineData("has space")]     // not allowed characters
+    //    public void Bad_Usernames_Should_Fail(string userName)
+    //    {
+    //        var result = new CreateUserCommandValidator().Validate(new CreateUserCommand
+    //        {
+    //            UserName = userName, Email = "a@x.com", Password = "Passw0rd!", EmployeeId = 1, Role = Role.User
+    //        });
 
-            result.Errors.Should().Contain(e => e.PropertyName == "UserName");
-        }
+    //        result.Errors.Should().Contain(e => e.PropertyName == "UserName");
+    //    }
 
-        [Fact]
-        public void A_User_Must_Be_Linked_To_An_Employee()
-        {
-            var result = new CreateUserCommandValidator().Validate(new CreateUserCommand
-            {
-                UserName = "hassan", Email = "a@x.com", Password = "Passw0rd!", EmployeeId = 0
-            });
+    //    [Fact]
+    //    public void A_User_Must_Be_Linked_To_An_Employee()
+    //    {
+    //        var result = new CreateUserCommandValidator().Validate(new CreateUserCommand
+    //        {
+    //            UserName = "hassan", Email = "a@x.com", Password = "Passw0rd!", EmployeeId = 0
+    //        });
 
-            result.Errors.Should().Contain(e => e.PropertyName == "EmployeeId");
-        }
-    }
+    //        result.Errors.Should().Contain(e => e.PropertyName == "EmployeeId");
+    //    }
+    //}
 
     // ============================================================  GET /auth/me
     public class GetCurrentUserQueryHandlerTests

@@ -1,7 +1,6 @@
 ﻿#region
 using Asset.Application.Features.Auth.Commands.Logout;
 using Asset.Application.Interfaces.Comman;
-using Asset.Domain.Identity;
 using FluentAssertions;
 using Moq;
 using RefreshTokenEntity = Asset.Domain.Identity.RefreshToken;
@@ -13,103 +12,65 @@ namespace Asset.XUnitTest.ApplicationTests.Logout.Commands
     {
         #region Setup
         private readonly Mock<IRefreshTokenRepository> _refreshTokensMock = new();
-        private readonly Mock<ICurrentUserService> _currentUserMock = new();
+        private readonly Mock<ITokenHasher> _tokenHasherMock = new();
         private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
 
         private readonly LogoutCommandHandler _handler;
         private readonly CancellationToken _ct = CancellationToken.None;
 
-        private const string CurrentUserId = "user-1";
+        // What the browser sends, and what the database stores (the hash of it).
+        private const string RawToken = "raw-refresh-token";
+        private const string TokenHash = "hashed-refresh-token";
 
         public LogoutCommandHandlerTests()
         {
-            _currentUserMock.Setup(x => x.UserId).Returns(CurrentUserId);
+            _tokenHasherMock.Setup(x => x.Hash(RawToken)).Returns(TokenHash);
 
-            _handler = new LogoutCommandHandler(_refreshTokensMock.Object, _currentUserMock.Object, _unitOfWorkMock.Object);
+            _handler = new LogoutCommandHandler(_refreshTokensMock.Object, _tokenHasherMock.Object, _unitOfWorkMock.Object);
         }
 
-        private static RefreshTokenEntity StoredToken(string userId = CurrentUserId, bool isRevoked = false) => new()
+        private static RefreshTokenEntity StoredToken(bool isRevoked = false) => new()
         {
             Id = 1,
-            UserId = userId,
-            TokenHash = "hashed-refresh-token",
+            UserId = "user-1",
+            TokenHash = TokenHash,
             IsRevoked = isRevoked,
             ExpiresAt = DateTime.UtcNow.AddDays(7)
         };
-
         #endregion
 
         [Fact]
-        public async Task Logout_Should_RevokeToken_When_Token_Exists_And_BelongsToCurrentUser()
+        public async Task Logout_Should_Look_Up_The_Hash_And_Revoke_The_Token()
         {
-            // Arrange
-            var request = new LogoutCommand("hashed-refresh-token");
+            // Arrange: the repository only knows the HASH, exactly like the database.
             var stored = StoredToken();
+            _refreshTokensMock.Setup(x => x.GetByTokenHashAsync(TokenHash, _ct)).ReturnsAsync(stored);
 
-            _refreshTokensMock
-                .Setup(x => x.GetByTokenHashAsync(request.RefreshToken, _ct))
-                .ReturnsAsync(stored);
+            // Act: the request carries the RAW token, exactly like the browser sends it.
+            await _handler.Handle(new LogoutCommand(RawToken), _ct);
 
-            // Act
-            await _handler.Handle(request, _ct);
-
-            // Assert 
+            // Assert
             stored.IsRevoked.Should().BeTrue();
-
+            _refreshTokensMock.Verify(x => x.GetByTokenHashAsync(RawToken, It.IsAny<CancellationToken>()), Times.Never);
             _unitOfWorkMock.Verify(x => x.SaveChangesAsync(_ct), Times.Once);
         }
 
         [Fact]
         public async Task Logout_Should_DoNothing_When_Token_DoesNotExist()
         {
-            // Arrange
-            var request = new LogoutCommand("unknown-token-hash");
+            _refreshTokensMock.Setup(x => x.GetByTokenHashAsync(TokenHash, _ct)).ReturnsAsync((RefreshTokenEntity?)null);
 
-            _refreshTokensMock
-                .Setup(x => x.GetByTokenHashAsync(request.RefreshToken, _ct))
-                .ReturnsAsync((RefreshTokenEntity?)null);
+            await _handler.Handle(new LogoutCommand(RawToken), _ct);
 
-            // Act
-            await _handler.Handle(request, _ct);
-
-            // Assert
             _unitOfWorkMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
         public async Task Logout_Should_DoNothing_When_Token_IsAlreadyRevoked()
         {
-            // Arrange
-            var request = new LogoutCommand("hashed-refresh-token");
-            var stored = StoredToken(isRevoked: true);
+            _refreshTokensMock.Setup(x => x.GetByTokenHashAsync(TokenHash, _ct)).ReturnsAsync(StoredToken(isRevoked: true));
 
-            _refreshTokensMock
-                .Setup(x => x.GetByTokenHashAsync(request.RefreshToken, _ct))
-                .ReturnsAsync(stored);
-
-            // Act
-            await _handler.Handle(request, _ct);
-
-            // Assert
-            _unitOfWorkMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task Logout_Should_DoNothing_When_Token_BelongsToAnotherUser()
-        {
-            // Arrange
-            var request = new LogoutCommand("hashed-refresh-token");
-            var stored = StoredToken(userId: "some-other-user-id");
-
-            _refreshTokensMock
-                .Setup(x => x.GetByTokenHashAsync(request.RefreshToken, _ct))
-                .ReturnsAsync(stored);
-
-            // Act
-            await _handler.Handle(request, _ct);
-
-            // Assert 
-            stored.IsRevoked.Should().BeFalse();
+            await _handler.Handle(new LogoutCommand(RawToken), _ct);
 
             _unitOfWorkMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }

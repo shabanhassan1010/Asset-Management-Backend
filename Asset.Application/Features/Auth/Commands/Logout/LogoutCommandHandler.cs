@@ -8,26 +8,30 @@ public class LogoutCommandHandler : IRequestHandler<LogoutCommand>
 {
     #region Fields
     private readonly IRefreshTokenRepository _refreshTokens;  // Get refresh Tokens from database
-    private readonly ICurrentUserService _currentUser;       //  know which user did this request
-    private readonly IUnitOfWork _unitOfWork;  
+    private readonly ITokenHasher _tokenHasher;               // the database stores the HASH of the token, never the token itself
+    private readonly IUnitOfWork _unitOfWork;
     #endregion
 
     #region Constructor
-    public LogoutCommandHandler(IRefreshTokenRepository refreshTokens,ICurrentUserService currentUser,IUnitOfWork unitOfWork)
+    public LogoutCommandHandler(IRefreshTokenRepository refreshTokens, ITokenHasher tokenHasher, IUnitOfWork unitOfWork)
     {
         _refreshTokens = refreshTokens;
-        _currentUser = currentUser;
+        _tokenHasher = tokenHasher;
         _unitOfWork = unitOfWork;
     }
     #endregion
 
     public async Task Handle(LogoutCommand request, CancellationToken cancellationToken)
     {
-        // Get refresh Tokens from database
-        var stored = await _refreshTokens.GetByTokenHashAsync(request.RefreshToken, cancellationToken);
+        // Login and Refresh save Hash(token), so Logout must hash too before searching.
+        // (Searching with the raw token never found a row, so IsRevoked always stayed false.)
+        var tokenHash = _tokenHasher.Hash(request.RefreshToken);
+        var stored = await _refreshTokens.GetByTokenHashAsync(tokenHash, cancellationToken);
 
-        // stored.IsRevoked: Mean Token is exists but he is cancelled
-        if (stored is null || stored.IsRevoked || stored.UserId != _currentUser.UserId)
+        // Unknown or already revoked: nothing to do. Still 204, so the caller learns nothing about the token.
+        // No "is this the current user's token?" check: Logout is [AllowAnonymous] (like Refresh),
+        // so there is no current user - having the refresh token IS the proof of ownership.
+        if (stored is null || stored.IsRevoked)
             return;
 
         stored.IsRevoked = true;

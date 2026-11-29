@@ -83,16 +83,9 @@ namespace Asset.Application.Features.AI.Queries.QueryHandler
                                                 suggestions: AssetAnswerBuilder.StarterQuestions(_localizer));
             }
 
-            // "Show me all assets" / "how many assets do we have?" with no filter are fair questions.
-            // An admin gets the whole company (the list is still capped at MaxRows); anyone else gets only their own assets.
-            if (!parsed.HasAnyFilter && !_currentUser.IsAdmin)
-            {
-                if (_currentUser.EmployeeId is null)
-                    return await ReplyAsync(request, chatKey, AssetAnswerBuilder.NoEmployeeLink(_localizer));
-
-                parsed = parsed with { IsAboutSelf = true };
-            }
-
+            // "Show me all assets" / "how many assets do we have?" with no filter are fair questions for BOTH roles:
+            // the permission matrix lets a User list and search every asset, so the AI does the same
+            // (the list is still capped at MaxRows). The only difference by role is PurchaseCost - see MapAsset below (R4.3).
             var filter = new AssetFilter
             {
                 Page = 1,
@@ -126,7 +119,8 @@ namespace Asset.Application.Features.AI.Queries.QueryHandler
                 filter.DepartmentId = departmentId;
             }
 
-            // ---- Authorization: decided by code, from the JWT, never by the AI ----
+            // ---- "Me" comes from the JWT, never from the AI ----
+            // A User may ask about anyone's assets (same as the asset list), so there is no role check here.
             if (parsed.IsAboutSelf)
             {
                 // Authenticated, but the account is not linked to an employee record.
@@ -137,9 +131,6 @@ namespace Asset.Application.Features.AI.Queries.QueryHandler
             }
             else if (parsed.EmployeeName is not null)
             {
-                if (!_currentUser.IsAdmin)
-                    return await ReplyAsync(request, chatKey, AssetAnswerBuilder.CannotLookUpOthers(_localizer));
-
                 var matches = await _unitOfWork.AiLookup.FindEmployeesByNameAsync(parsed.EmployeeName, cancellationToken);
 
                 if (matches.Count == 0)

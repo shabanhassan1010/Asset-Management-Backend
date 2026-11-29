@@ -52,7 +52,11 @@ public class AuthController : ControllerBase
     #endregion
 
     #region Logout
+    // [AllowAnonymous] like Refresh: the refresh token in the body is the proof.
+    // Without it, [Authorize] on the class rejected logout with 401 before the handler ran
+    // (Angular does not send the access token on logout, and with a 3-minute access token it is often expired anyway).
     [HttpPost(BaseRouter.AuthRouter.Logout)]
+    [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(LogoutCommand command, CancellationToken cancellationToken)
     {

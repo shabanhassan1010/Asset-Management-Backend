@@ -62,6 +62,11 @@ namespace Asset.Application.Features.Assets.Commands.CommandHandlers
             request.AssignedEmployeeId = request.AssignedEmployeeId is null or 0 ? null : request.AssignedEmployeeId;
             request.LocationId = request.LocationId is null or 0 ? null : request.LocationId;
 
+            // Create used to skip these checks, so a new asset could be "Available" with an employee,
+            // or point at an inactive department. Now it applies exactly the same rules as Update.
+            request.DepartmentId = await CheckAssignmentAsync(request.Status, request.DepartmentId, request.LocationId,
+                                                              request.AssignedEmployeeId, cancellationToken);
+
             var entity = _mapper.Map<AssetEntity>(request);
 
             // Identity comes from the validated token, never from the request body.
@@ -110,36 +115,9 @@ namespace Asset.Application.Features.Assets.Commands.CommandHandlers
             request.AssignedEmployeeId = request.AssignedEmployeeId is null or 0 ? null : request.AssignedEmployeeId;
             request.LocationId = request.LocationId is null or 0 ? null : request.LocationId;
 
-            // Targets must exist and be active.
-            if (request.DepartmentId.HasValue &&
-                !await _unitOfWork.Departments.ExistsActiveAsync(request.DepartmentId.Value, cancellationToken))
-                throw new BusinessException("The selected department does not exist or is inactive.");
-
-            if (request.LocationId.HasValue &&
-                !await _unitOfWork.Locations.ExistsActiveAsync(request.LocationId.Value, cancellationToken))
-                throw new BusinessException("The selected location does not exist or is inactive.");
-
-            if (request.AssignedEmployeeId.HasValue)
-            {
-                var employee = await _unitOfWork.Employees.GetByIdAsync(request.AssignedEmployeeId.Value, cancellationToken)
-                               ?? throw new BusinessException("The selected employee does not exist.");
-
-                if (!employee.IsActive)
-                    throw new BusinessException("{0} is not an active employee.", employee.FullName);
-
-                // If no department was sent, inherit the employee's own.
-                request.DepartmentId ??= employee.DepartmentId;
-
-                if (employee.DepartmentId != request.DepartmentId)
-                    throw new BusinessException("The selected employee does not belong to the selected department.");
-            }
-
-            // Status and assignment must agree — otherwise the register holds contradictory data.
-            if (request.Status == (int)AssetStatus.Assigned && request.AssignedEmployeeId is null)
-                throw new BusinessException("An assigned asset must have an employee.");
-
-            if (request.Status == (int)AssetStatus.Available && request.AssignedEmployeeId is not null)
-                throw new BusinessException("An available asset cannot have an employee assigned.");
+            // Same assignment rules as Create. Returns the department to save (the employee's, when none was sent).
+            request.DepartmentId = await CheckAssignmentAsync(request.Status, request.DepartmentId, request.LocationId,
+                                                              request.AssignedEmployeeId, cancellationToken);
 
             // a.Id != request.AssetId matters: without it, saving an asset whose
             // code did not change would be rejected for clashing with itself.
@@ -228,7 +206,44 @@ namespace Asset.Application.Features.Assets.Commands.CommandHandlers
         }
         #endregion
 
-        #region Private 
+        #region Private
+        // The assignment rules shared by Create and Update, written once so the two can never drift apart.
+        // Why parameters and not the request: Create and Update are two different classes with the same fields.
+        // Returns the department to save: when only an employee is chosen, the asset takes that employee's department.
+        private async Task<int?> CheckAssignmentAsync(int status, int? departmentId, int? locationId, int? employeeId, CancellationToken ct)
+        {
+            // Targets must exist and be active.
+            if (departmentId.HasValue && !await _unitOfWork.Departments.ExistsActiveAsync(departmentId.Value, ct))
+                throw new BusinessException("The selected department does not exist or is inactive.");
+
+            if (locationId.HasValue && !await _unitOfWork.Locations.ExistsActiveAsync(locationId.Value, ct))
+                throw new BusinessException("The selected location does not exist or is inactive.");
+
+            if (employeeId.HasValue)
+            {
+                var employee = await _unitOfWork.Employees.GetByIdAsync(employeeId.Value, ct)
+                               ?? throw new BusinessException("The selected employee does not exist.");
+
+                if (!employee.IsActive)
+                    throw new BusinessException("{0} is not an active employee.", employee.FullName);
+
+                // If no department was sent, inherit the employee's own.
+                departmentId ??= employee.DepartmentId;
+
+                if (employee.DepartmentId != departmentId)
+                    throw new BusinessException("The selected employee does not belong to the selected department.");
+            }
+
+            // Status and assignment must agree — otherwise the register holds contradictory data.
+            if (status == (int)AssetStatus.Assigned && employeeId is null)
+                throw new BusinessException("An assigned asset must have an employee.");
+
+            if (status == (int)AssetStatus.Available && employeeId is not null)
+                throw new BusinessException("An available asset cannot have an employee assigned.");
+
+            return departmentId;
+        }
+
         private async Task InvalidateLookupCountsAsync(CancellationToken ct)
         {
             // Lookup lists show AssetsCount per category / location / department / type.

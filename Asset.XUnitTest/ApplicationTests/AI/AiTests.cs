@@ -84,29 +84,31 @@ namespace Asset.XUnitTest.ApplicationTests.AI
         }
 
         [Fact]
-        public async Task A_User_Asking_About_Another_Employee_Should_Be_Refused_Without_Querying()
+        public async Task A_User_Asking_About_Another_Employee_Should_Get_The_Rows_Without_Cost()
         {
+            // The permission matrix lets a User search every asset, so the AI answers too - only PurchaseCost is hidden (R4.3).
             _currentUser.Setup(x => x.IsAdmin).Returns(false);
             AiUnderstood(new ParsedAssetQuestion { Intent = AssetQuestionIntent.ListAssets, EmployeeName = "Ahmed" });
+            _lookup.Setup(l => l.FindEmployeesByNameAsync("Ahmed", It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new List<EmployeeLookup> { new(7, "Ahmed", null) });
 
             var result = await Handler().Handle(Ask("show Ahmed's assets"), CancellationToken.None);
 
-            result.data.Assets.Should().BeEmpty();
-            _lookup.Verify(l => l.FindEmployeesByNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            _assets.Verify(a => a.GetPaginationAsync(It.IsAny<AssetFilter>(), It.IsAny<CancellationToken>()), Times.Never);
+            _usedFilter!.EmployeeId.Should().Be(7);
+            result.data.Assets.Should().ContainSingle().Which.PurchaseCost.Should().BeNull();
         }
 
         [Fact]
-        public async Task A_Question_Without_Filters_From_A_User_Should_Become_My_Assets()
+        public async Task A_Question_Without_Filters_From_A_User_Should_Search_All_Assets()
         {
-            // A normal user may only see their own assets, even if they ask "list all assets".
+            // "List all assets" from a User is not narrowed to their own assets: the asset list shows them everything too.
             _currentUser.Setup(x => x.IsAdmin).Returns(false);
             _currentUser.Setup(x => x.EmployeeId).Returns(15);
             AiUnderstood(new ParsedAssetQuestion { Intent = AssetQuestionIntent.ListAssets });
 
             await Handler().Handle(Ask("list all assets"), CancellationToken.None);
 
-            _usedFilter!.EmployeeId.Should().Be(15);
+            _usedFilter!.EmployeeId.Should().BeNull();
         }
 
         [Theory]

@@ -91,13 +91,6 @@ namespace Asset.Application.Features.AI.Builders
             t["Show me all laptops in the Presales department"],
             t["Which assets are assigned to me?"]
         };
-        public static string CannotLookUpOthers(IStringLocalizer t)
-        {
-            // Silently answering with the caller's own assets would be misleading -
-            // they'd think they were looking at someone else's.
-            return t["You can only look up assets assigned to you. Try \"which assets are assigned to me?\"."];
-        }
-
         private static bool ContainsAny(string text, params string[] phrases)
         {
             return phrases.Any(text.Contains);

@@ -16,6 +16,16 @@ namespace Asset.Application.Features.Assets.Commands.CommandValidators
                 .NotEmpty().WithMessage(_ => localizer["Row version is required for update."])
                 .Must(BeValidBase64).WithMessage(_ => localizer["Row version format is invalid."]);;
 
+            // Same rules as Create (R2.4). Without them an empty name reached SQL as NULL and came back as a 500.
+            // Code uniqueness is checked in the handler (it must exclude this asset's own id).
+            RuleFor(x => x.AssetCode)
+                .NotEmpty().WithMessage(_ => localizer["Asset code is required."])
+                .MaximumLength(50);
+
+            RuleFor(x => x.AssetName)
+                .NotEmpty().WithMessage(_ => localizer["Asset name is required."])
+                .MaximumLength(200);
+
             RuleFor(x => x.SerialNumber)
                 .MaximumLength(100)
                 .MustAsync(async (model, serial, ct) => !await assetRepository.SerialNumberExistsAsync(serial!, model.AssetId, ct))
